@@ -1,0 +1,72 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Buscar origem do atendimento
+description: Retorna o anúncio ou link rastreável que trouxe o lead de um atendimento.
+source: api
+contentType: referencia
+method: GET
+endpoint: /api/v2/track/attendance/{atendimentoId}/origin
+tags:
+  - track
+  - origem
+  - atendimentos
+---
+
+Retorna de onde veio o lead de um atendimento: um anúncio ou um link rastreável.
+
+## Parâmetros de rota
+
+<Params>
+<Param name="atendimentoId" type="number" required>
+ID numérico do atendimento. Não use o `idRef`.
+</Param>
+</Params>
+
+## Exemplo
+
+Troque `1` pelo ID do atendimento.
+
+```bash
+curl https://apiv3.ihelpchat.com/api/v2/track/attendance/1/origin \
+  -H "Authorization: Bearer $IHELP_TOKEN"
+```
+
+## Resposta
+
+Os valores abaixo são ilustrativos.
+
+<Response status="200 OK">
+
+```json
+{
+    "atendimentoId": 1,
+    "tipo": "Link",
+    "origemId": 42,
+    "rotulo": "Feira de setembro",
+    "occurredAt": "2026-12-04T15:02:11Z",
+    "confirmada": true
+}
+```
+
+</Response>
+
+<Callout type="note" title="204 é resposta normal">
+`204 No Content` significa que o atendimento não tem origem rastreada. É o caso mais comum e não deve ser tratado como erro. Atendimento de outra empresa também responde `204`.
+</Callout>
+
+## Campos relevantes
+
+<Fields>
+<Field name="tipo">
+`Ad` para anúncio ou `Link` para link rastreável.
+</Field>
+<Field name="origemId">
+ID da origem. Quando `tipo` é `Link`, é o `id` do link em [Listar links rastreáveis](/api/track/listar-links).
+</Field>
+<Field name="rotulo">
+Nome legível da origem: o nome do link ou a identificação do anúncio.
+</Field>
+<Field name="occurredAt">
+Momento do clique ou da chegada pelo anúncio, em UTC.
+</Field>
+</Fields>
