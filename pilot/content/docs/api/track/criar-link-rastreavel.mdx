@@ -1,0 +1,118 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Criar link rastreável
+description: Cria um link que leva ao WhatsApp de um canal e registra a origem de quem clicar.
+source: api
+contentType: referencia
+method: POST
+endpoint: /api/v2/track/links
+tags:
+  - track
+  - links
+---
+
+Cria um link rastreável para uma campanha. Quem clica é levado ao WhatsApp do canal escolhido, e o atendimento aberto fica com a origem registrada.
+
+<Callout type="note" title="Antes de começar">
+O Track precisa estar ativado para a sua empresa. Se as chamadas responderem vazias, peça a ativação ao suporte do iHelp.
+</Callout>
+
+## Headers
+
+<Params>
+<Param name="Authorization" type="string" required>
+`Bearer <token>`. Veja [Autenticação](/api/conceitos/autenticacao).
+</Param>
+<Param name="Idempotency-Key" type="string" required>
+UUID versão 4, gerado por você a cada link novo. Reenviar a mesma chave com o mesmo corpo devolve o link já criado, sem duplicar. Sem o header, ou com outro formato, a resposta é `400`.
+</Param>
+</Params>
+
+## Corpo
+
+<Params>
+<Param name="nome" type="string" required>
+Nome da campanha, até 120 caracteres (ex: `Feira de setembro`).
+</Param>
+<Param name="canalId" type="number" required>
+ID do canal de WhatsApp que recebe o lead. Veja [IDs de departamento, canal e cliente](/api/atendimentos/pegar-ids-departamento-canal). O canal precisa ser da sua empresa.
+</Param>
+<Param name="sufixo" type="string" required>
+Seis caracteres que fecham o endereço do link. Sorteie do alfabeto `23456789ABCDEFGHJKMNPQRSTVWXYZ` (maiúsculas, sem `0`, `1`, `I`, `L`, `O` e `U`).
+</Param>
+<Param name="mensagemPadrao" type="string">
+Texto que já vem preenchido na conversa do lead, até 1000 caracteres.
+</Param>
+</Params>
+
+## Exemplo
+
+```bash
+curl --request POST https://apiv3.ihelpchat.com/api/v2/track/links \
+  -H "Authorization: Bearer $IHELP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{
+    "nome": "Feira de setembro",
+    "canalId": 123,
+    "sufixo": "K7M2AB",
+    "mensagemPadrao": "Olá! Vi vocês na feira e quero saber mais."
+  }'
+```
+
+Guarde a chave gerada: se a resposta se perder, reenvie com a mesma chave.
+
+## Resposta
+
+`201` quando o link foi criado. `200` quando a mesma chave já tinha criado esse link (o corpo é o mesmo).
+
+<Response status="201 Created">
+
+```json
+{
+    "id": 42,
+    "nome": "Feira de setembro",
+    "canalId": 123,
+    "codigo": "X9P4QR7T",
+    "slug": "feira-de-setembro-K7M2AB",
+    "urlPublica": "<endereço público do link>",
+    "mensagemPadrao": "Olá! Vi vocês na feira e quero saber mais.",
+    "ativo": true,
+    "createdDate": "2026-12-04T14:30:00Z"
+}
+```
+
+</Response>
+
+Os valores acima são ilustrativos. Divulgue sempre a `urlPublica` devolvida, sem montar o endereço por conta própria.
+
+## Campos relevantes
+
+<Fields>
+<Field name="id">
+ID do link. Use para editar ou desligar.
+</Field>
+<Field name="urlPublica">
+Endereço pronto para divulgar em anúncio, QR ou panfleto.
+</Field>
+<Field name="codigo">
+Código interno do link, gerado pelo servidor. Não muda.
+</Field>
+<Field name="ativo">
+`true` enquanto o link redireciona.
+</Field>
+</Fields>
+
+## Erros
+
+| Status | Campo `erro` | O que fazer |
+| --- | --- | --- |
+| `400` | — | Corpo inválido ou `Idempotency-Key` ausente. A resposta lista os campos com problema. |
+| `404` | — | O `canalId` não existe na sua empresa. |
+| `409` | `endereco_em_uso` | O sufixo bateu com outro link. Reenvie usando o `sufixoSugerido` da resposta. |
+| `409` | `chave_reutilizada_com_outro_conteudo` | A chave já criou outro link. Gere uma chave nova e reenvie. |
+| `409` | `codigo_indisponivel` | Falha do servidor ao gerar o código. Não adianta reenviar em seguida; acione o suporte. |
+
+## Depois de criar
+
+Quando o lead escrever, consulte a [origem do atendimento](/api/track/origem-do-atendimento). Para relatórios, use [origens por período](/api/track/origens-por-periodo) e o [resumo do período](/api/track/resumo-do-periodo).

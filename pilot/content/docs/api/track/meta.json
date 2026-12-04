@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "criar-link-rastreavel",
+    "listar-links",
+    "editar-link-rastreavel",
+    "ligar-ou-desligar-link",
+    "origem-do-atendimento",
+    "origens-por-periodo",
+    "resumo-do-periodo"
+  ]
+}

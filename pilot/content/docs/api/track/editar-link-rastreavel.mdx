@@ -1,0 +1,85 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Editar link rastreável
+description: Troca o nome, o canal e a mensagem padrão de um link rastreável, sem mudar o endereço dele.
+source: api
+contentType: referencia
+method: PUT
+endpoint: /api/v2/track/links/{id}
+tags:
+  - track
+  - links
+---
+
+Troca o nome, o canal e a mensagem padrão de um link. O endereço do link não muda, porque ele já pode estar em QR, panfleto ou cartão.
+
+<Callout type="note" title="Só administrador">
+A credencial precisa ser de um usuário administrador. Sem isso, a resposta é `403`.
+</Callout>
+
+## Parâmetros de rota
+
+<Params>
+<Param name="id" type="number" required>
+ID do link, devolvido em [Listar links rastreáveis](/api/track/listar-links).
+</Param>
+</Params>
+
+## Corpo
+
+<Params>
+<Param name="nome" type="string" required>
+Nome da campanha, até 120 caracteres.
+</Param>
+<Param name="canalId" type="number" required>
+ID do canal de WhatsApp que recebe o lead. O canal precisa ser da sua empresa.
+</Param>
+<Param name="mensagemPadrao" type="string">
+Texto que já vem preenchido na conversa do lead, até 1000 caracteres.
+</Param>
+</Params>
+
+## Exemplo
+
+Troque `1` pelo ID do link.
+
+```bash
+curl --request PUT https://apiv3.ihelpchat.com/api/v2/track/links/1 \
+  -H "Authorization: Bearer $IHELP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nome": "Feira de outubro",
+    "canalId": 123,
+    "mensagemPadrao": "Olá! Vi vocês na feira e quero saber mais."
+  }'
+```
+
+## Resposta
+
+Devolve o link atualizado, no mesmo formato de [Listar links rastreáveis](/api/track/listar-links). Os valores abaixo são ilustrativos.
+
+<Response status="200 OK">
+
+```json
+{
+    "id": 1,
+    "nome": "Feira de outubro",
+    "canalId": 123,
+    "codigo": "X9P4QR7T",
+    "slug": "feira-de-setembro-K7M2AB",
+    "urlPublica": "<endereço público do link>",
+    "mensagemPadrao": "Olá! Vi vocês na feira e quero saber mais.",
+    "ativo": true,
+    "createdDate": "2026-12-04T14:30:00Z"
+}
+```
+
+</Response>
+
+## Erros
+
+| Status | Quando acontece |
+| --- | --- |
+| `400` | Corpo inválido, ou o corpo traz `codigo` ou `slug`. O endereço não pode ser alterado; crie um link novo se precisar de outro. |
+| `403` | A credencial não é de administrador. |
+| `404` | O link ou o canal não existe na sua empresa. |

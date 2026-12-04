@@ -1,0 +1,76 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Ligar ou desligar link rastreável
+description: Pausa ou reativa um link rastreável sem perder o histórico dele.
+source: api
+contentType: referencia
+method: PATCH
+endpoint: /api/v2/track/links/{id}/active
+tags:
+  - track
+  - links
+---
+
+Pausa ou reativa um link. Desligado, o link para de redirecionar. Religar traz tudo de volta, inclusive o histórico.
+
+<Callout type="note" title="Só administrador">
+A credencial precisa ser de um usuário administrador. Sem isso, a resposta é `403`.
+</Callout>
+
+## Parâmetros de rota
+
+<Params>
+<Param name="id" type="number" required>
+ID do link, devolvido em [Listar links rastreáveis](/api/track/listar-links).
+</Param>
+</Params>
+
+## Corpo
+
+<Params>
+<Param name="ativo" type="boolean" required>
+`true` liga, `false` desliga. Sem o campo, a resposta é `400`.
+</Param>
+</Params>
+
+## Exemplo
+
+Troque `1` pelo ID do link.
+
+```bash
+curl --request PATCH https://apiv3.ihelpchat.com/api/v2/track/links/1/active \
+  -H "Authorization: Bearer $IHELP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "ativo": false }'
+```
+
+## Resposta
+
+Devolve o link atualizado. Os valores abaixo são ilustrativos.
+
+<Response status="200 OK">
+
+```json
+{
+    "id": 1,
+    "nome": "Feira de setembro",
+    "canalId": 123,
+    "codigo": "X9P4QR7T",
+    "slug": "feira-de-setembro-K7M2AB",
+    "urlPublica": "<endereço público do link>",
+    "ativo": false,
+    "createdDate": "2026-12-04T14:30:00Z"
+}
+```
+
+</Response>
+
+Logo depois de desligar, o link ainda pode redirecionar por alguns segundos.
+
+## Erros
+
+| Status | Quando acontece |
+| --- | --- |
+| `400` | O campo `ativo` não foi enviado. |
+| `403` | A credencial não é de administrador. |
+| `404` | O link não existe na sua empresa. |
