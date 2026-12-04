@@ -1,0 +1,62 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Listar links rastreáveis
+description: Lista os links rastreáveis da empresa, com endereço público e situação de cada um.
+source: api
+contentType: referencia
+method: GET
+endpoint: /api/v2/track/links
+tags:
+  - track
+  - links
+---
+
+Lista todos os links rastreáveis da empresa do token. Não há paginação nem filtros.
+
+## Exemplo
+
+```bash
+curl https://apiv3.ihelpchat.com/api/v2/track/links \
+  -H "Authorization: Bearer $IHELP_TOKEN"
+```
+
+## Resposta
+
+A resposta é a lista direto, sem o envelope `dados`. Os valores abaixo são ilustrativos.
+
+<Response status="200 OK">
+
+```json
+[
+    {
+        "id": 42,
+        "nome": "Feira de setembro",
+        "canalId": 123,
+        "codigo": "X9P4QR7T",
+        "slug": "feira-de-setembro-K7M2AB",
+        "urlPublica": "<endereço público do link>",
+        "mensagemPadrao": "Olá! Vi vocês na feira e quero saber mais.",
+        "ativo": true,
+        "createdDate": "2026-12-04T14:30:00Z"
+    }
+]
+```
+
+</Response>
+
+## Campos relevantes
+
+<Fields>
+<Field name="[].id">
+ID do link. É o `id` das linhas de tipo `Link` em [origens por período](/api/track/origens-por-periodo).
+</Field>
+<Field name="[].urlPublica">
+Endereço pronto para divulgar. Sempre preenchido.
+</Field>
+<Field name="[].slug">
+Endereço com o nome da campanha. Não aparece em links antigos, criados antes desse formato.
+</Field>
+<Field name="[].ativo">
+`false` quando o link foi desligado e não redireciona mais.
+</Field>
+</Fields>
