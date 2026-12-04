@@ -31,7 +31,7 @@ test('sparse real mantém todo arquivo fixo e entrega fatos de tela após sync',
       'src/translate/pt.ts': "export default { contact: { add: 'Adicionar Contato' } };",
     };
     const repositories = {};
-    for (const [id, role, ref] of [['front', 'frontend', 'master'], ['back', 'backend', 'release/validation']]) {
+    for (const [id, role, ref] of [['front', 'frontend', 'master'], ['back', 'backend', 'master']]) {
       const bare = join(root, `${id}.git`); const work = join(root, `${id}-source`);
       await mkdir(work); git(root, 'init', '--bare', bare); git(work, 'init'); git(work, 'checkout', '-b', ref);
       for (const [path, content] of Object.entries(id === 'front' ? files : { 'Controllers/TestController.cs': 'public class TestController {}' })) {

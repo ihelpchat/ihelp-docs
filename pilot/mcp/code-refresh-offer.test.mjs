@@ -30,7 +30,7 @@ try {
   const repositories = {};
   for (const [id, role, ref, file] of [
     ['front', 'frontend', 'master', 'src/pages/Widget.tsx'],
-    ['back', 'backend', 'release/validation', 'Controllers/PublicController.cs'],
+    ['back', 'backend', 'master', 'Controllers/PublicController.cs'],
   ]) {
     const bare = join(root, `${id}.git`);
     const work = join(root, `${id}-source`);
