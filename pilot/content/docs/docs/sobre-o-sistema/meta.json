@@ -1,4 +1,14 @@
 {
   "title": "Sobre o sistema",
-  "pages": ["atendimento", "crm", "campanhas", "robo-de-atendimento", "agenda-de-contatos", "relatorios", "dashboard", "configuracoes"]
+  "pages": [
+    "atendimento",
+    "crm",
+    "campanhas",
+    "robo-de-atendimento",
+    "agenda-de-contatos",
+    "relatorios",
+    "dashboard",
+    "configuracoes",
+    "track"
+  ]
 }
