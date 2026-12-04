@@ -6,10 +6,12 @@ import { productSparseFolders } from './local-product-context.mjs';
 import { safeSyncError } from './sync-diagnostics.mjs';
 
 const exec = promisify(execFile);
-const DEFAULT_REPOSITORIES = Object.freeze({
-  front: { url: 'https://github.com/ihelpchat/front-react.git', ref: 'master', role: 'frontend' },
-  back: { url: 'https://github.com/ihelpchat/olah-ihelp.git', ref: 'release/validation', role: 'backend' },
-});
+export function productRepositories(env = process.env) {
+  return {
+    front: { url: 'https://github.com/ihelpchat/front-react.git', ref: env.PRODUCT_FRONT_REF?.trim() || 'master', role: 'frontend' },
+    back: { url: 'https://github.com/ihelpchat/olah-ihelp.git', ref: env.PRODUCT_BACK_REF?.trim() || 'master', role: 'backend' },
+  };
+}
 const SHA = /^[a-f0-9]{40}$/u;
 
 async function git(cwd, token, ...args) {
@@ -46,7 +48,7 @@ export async function readProductCheckoutState({ stateDir, paths } = {}) {
   return { front: { sha: frontSha }, back: { sha: backSha }, ...(updatedAt ? { updatedAt } : {}) };
 }
 
-export async function syncProductCheckouts({ stateDir, token, now = () => new Date(), repositories = DEFAULT_REPOSITORIES, log = () => {} }) {
+export async function syncProductCheckouts({ stateDir, token, now = () => new Date(), repositories = productRepositories(), log = () => {} }) {
   if (!stateDir || !token) throw new Error('Estado ou GITHUB_READ_TOKEN ausente');
   const root = join(stateDir, 'checkouts');
   await mkdir(root, { recursive: true });

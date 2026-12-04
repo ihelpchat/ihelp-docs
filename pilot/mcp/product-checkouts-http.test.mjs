@@ -34,6 +34,7 @@ async function healthOnce(extra = {}) {
   await new Promise((resolve) => server.close(resolve));
   const child = spawn(process.execPath, [new URL('./http.mjs', import.meta.url).pathname], {
     env: { ...process.env, GITHUB_READ_TOKEN: '', PRODUCT_LOCAL_CHECKOUT: '', BACKEND_LOCAL_CHECKOUT: '',
+      PRODUCT_FRONT_REF: '', PRODUCT_BACK_REF: '',
       PORT: String(port), DOCS_ROOT: root, OPENAI_API_KEY: '',
       DOCS_MCP_API_KEY: 'fixture-mcp-key-abcdefghijklmnopqrstuvwxyz', ...extra },
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -89,29 +90,39 @@ try {
     assert.equal(result.body.productContext.front.sha, shas.front);
     assert.equal(result.body.productContext.back.sha, shas.back);
   });
-  await test('boot HTTP sincroniza os dois repositórios e planContent usa ambos', async () => {
+  for (const [scenario, refs] of [
+    ['default', { front: 'master', back: 'master' }],
+    ['override', { front: 'feature/front', back: 'release/back' }],
+  ]) await test(`boot HTTP sincroniza refs ${scenario} e planContent usa ambos`, async () => {
     const rewrite = [];
+    const shas = {};
     for (const [id, ref, file, word] of [
-      ['front', 'master', 'src/pages/Widget.tsx', 'widget'],
-      ['back', 'release/validation', 'Controllers/ChannelController.cs', 'canal'],
+      ['front', refs.front, 'src/pages/Widget.tsx', 'widget'],
+      ['back', refs.back, 'Controllers/ChannelController.cs', 'canal'],
     ]) {
-      const bare = join(root, `${id}-boot.git`);
-      const work = join(root, `${id}-boot-source`);
+      const bare = join(root, `${id}-${scenario}-boot.git`);
+      const work = join(root, `${id}-${scenario}-boot-source`);
       await mkdir(work);
       git(root, 'init', '--bare', bare);
       git(work, 'init'); git(work, 'checkout', '-b', ref);
       await mkdir(join(work, file.split('/').slice(0, -1).join('/')), { recursive: true });
       await writeFile(join(work, file), `export const ${word} = '${word} fixture';`);
       git(work, 'add', '.'); git(work, 'commit', '-m', 'fixture');
+      shas[id] = git(work, 'rev-parse', 'HEAD');
       git(work, 'remote', 'add', 'origin', bare); git(work, 'push', 'origin', ref);
       const remote = id === 'front' ? 'front-react' : 'olah-ihelp';
       rewrite.push(`[url "file://${bare}"]\n\tinsteadOf = https://github.com/ihelpchat/${remote}.git`);
     }
-    const config = join(root, 'gitconfig');
+    const config = join(root, `gitconfig-${scenario}`);
     await writeFile(config, `${rewrite.join('\n')}\n`);
-    const stateDir = join(root, 'boot-state');
-    const result = await health({ MCP_STATE_DIR: stateDir, GITHUB_READ_TOKEN: 'fixture-token', GIT_CONFIG_GLOBAL: config });
+    const stateDir = join(root, `boot-state-${scenario}`);
+    const result = await health({ MCP_STATE_DIR: stateDir, GITHUB_READ_TOKEN: 'fixture-token', GIT_CONFIG_GLOBAL: config,
+      ...(scenario === 'override' ? { PRODUCT_FRONT_REF: refs.front, PRODUCT_BACK_REF: refs.back } : {}) });
     assert.equal(result.status, 200);
+    for (const id of ['front', 'back']) {
+      assert.equal(result.body.productContext[id].sha, shas[id]);
+      assert.equal(git(join(stateDir, 'checkouts/current', id), 'branch', '--show-current'), refs[id]);
+    }
     const restarted = await health({ MCP_STATE_DIR: stateDir });
     assert.equal(restarted.status, 200);
     assert.equal(restarted.body.productContext.front.sha, result.body.productContext.front.sha);

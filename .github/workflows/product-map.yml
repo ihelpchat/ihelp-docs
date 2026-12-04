@@ -49,7 +49,7 @@ jobs:
         if: steps.token.outputs.ready == 'true'
         with:
           repository: ihelpchat/front-react
-          ref: master
+          ref: ${{ vars.PRODUCT_FRONT_REF || 'master' }}
           path: front
           fetch-depth: 1
           token: ${{ secrets.PRODUCT_READ_TOKEN }}
@@ -58,7 +58,7 @@ jobs:
         if: steps.token.outputs.ready == 'true'
         with:
           repository: ihelpchat/olah-ihelp
-          ref: release/validation
+          ref: ${{ vars.PRODUCT_BACK_REF || 'master' }}
           path: back
           fetch-depth: 1
           token: ${{ secrets.PRODUCT_READ_TOKEN }}

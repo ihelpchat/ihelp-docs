@@ -21,8 +21,8 @@ if (process.argv[2] === '--product-release') {
   for (const step of checkouts) assert.equal(step.with?.['persist-credentials'], false, 'product-release checkout cannot persist credentials');
   assert.equal(checkouts[0].with?.ref, '${{ github.event.repository.default_branch }}', 'docs checkout must use the default_branch');
   assert.deepEqual(checkouts.slice(1).map((step) => [step.with.repository, step.with.ref, step.with.token]), [
-    ['ihelpchat/front-react', 'master', '${{ secrets.PRODUCT_READ_TOKEN }}'],
-    ['ihelpchat/olah-ihelp', 'release/validation', '${{ secrets.PRODUCT_READ_TOKEN }}'],
+    ['ihelpchat/front-react', "${{ vars.PRODUCT_FRONT_REF || 'master' }}", '${{ secrets.PRODUCT_READ_TOKEN }}'],
+    ['ihelpchat/olah-ihelp', "${{ vars.PRODUCT_BACK_REF || 'master' }}", '${{ secrets.PRODUCT_READ_TOKEN }}'],
   ], 'PRODUCT_READ_TOKEN must read the existing production refs');
   const availability = steps.find((step) => step.name === 'Check read-only token availability');
   assert.equal(availability?.env?.PRODUCT_READ_TOKEN, '${{ secrets.PRODUCT_READ_TOKEN }}', 'PRODUCT_READ_TOKEN availability must be checked');

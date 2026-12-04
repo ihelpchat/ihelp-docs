@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const { productSparseFolders } = await import('./local-product-context.mjs');
 const { productCheckoutRefreshHours } = await import('./env-compat.mjs');
-const { syncProductCheckouts, initializeProductCheckouts } = await import('./product-checkouts.mjs').catch(() => ({}));
+const { syncProductCheckouts, initializeProductCheckouts, productRepositories } = await import('./product-checkouts.mjs').catch(() => ({}));
 const { searchLocalProductContext } = await import('./local-product-context.mjs');
 const { planContent } = await import('./content-ai-service.mjs');
 const { getIhelpContext } = await import('./product-context-service.mjs');
@@ -19,6 +19,33 @@ function git(cwd, ...args) {
   return result.stdout.trim();
 }
 
+await test('refs padrão seguem master e overrides são resolvidos a cada sync', () => {
+  const defaults = productRepositories({});
+  assert.deepEqual(defaults, {
+    front: { url: 'https://github.com/ihelpchat/front-react.git', ref: 'master', role: 'frontend' },
+    back: { url: 'https://github.com/ihelpchat/olah-ihelp.git', ref: 'master', role: 'backend' },
+  });
+  assert.equal(productRepositories({ PRODUCT_FRONT_REF: 'feature/front' }).front.ref, 'feature/front');
+  assert.equal(productRepositories({ PRODUCT_FRONT_REF: 'feature/front' }).back.ref, 'master');
+  assert.equal(productRepositories({ PRODUCT_BACK_REF: 'release/back' }).back.ref, 'release/back');
+  assert.equal(productRepositories({ PRODUCT_BACK_REF: 'release/back' }).front.ref, 'master');
+  assert.deepEqual(productRepositories({ PRODUCT_FRONT_REF: '', PRODUCT_BACK_REF: '  ' }), defaults);
+  const previous = { front: process.env.PRODUCT_FRONT_REF, back: process.env.PRODUCT_BACK_REF };
+  try {
+    process.env.PRODUCT_FRONT_REF = ' feature/front ';
+    process.env.PRODUCT_BACK_REF = ' release/back ';
+    assert.equal(productRepositories().front.ref, 'feature/front');
+    assert.equal(productRepositories().back.ref, 'release/back');
+    process.env.PRODUCT_BACK_REF = 'release/next';
+    assert.equal(productRepositories().back.ref, 'release/next');
+  } finally {
+    if (previous.front === undefined) delete process.env.PRODUCT_FRONT_REF;
+    else process.env.PRODUCT_FRONT_REF = previous.front;
+    if (previous.back === undefined) delete process.env.PRODUCT_BACK_REF;
+    else process.env.PRODUCT_BACK_REF = previous.back;
+  }
+});
+
 await test('sync esparso, token fora do config/log e SHA preservado na falha', async () => {
   assert.equal(typeof productSparseFolders, 'function', 'leitor precisa exportar as pastas sparse');
   assert.equal(typeof syncProductCheckouts, 'function', 'módulo de sync precisa existir');
@@ -27,7 +54,7 @@ await test('sync esparso, token fora do config/log e SHA preservado na falha', a
   const root = await mkdtemp(join(tmpdir(), 'm553-'));
   try {
     const repositories = {};
-    for (const [id, role, ref] of [['front', 'frontend', 'master'], ['back', 'backend', 'release/validation']]) {
+    for (const [id, role, ref] of [['front', 'frontend', 'master'], ['back', 'backend', 'master']]) {
       const bare = join(root, `${id}.git`);
       const work = join(root, `${id}-source`);
       await mkdir(work);
@@ -92,7 +119,7 @@ await test('boot publica checkout para planContent e leitura fixa o par durante 
     const repositories = {};
     for (const [id, role, ref, file, word] of [
       ['front', 'frontend', 'master', 'src/pages/Widget.tsx', 'widget'],
-      ['back', 'backend', 'release/validation', 'Controllers/ChannelController.cs', 'canal'],
+      ['back', 'backend', 'master', 'Controllers/ChannelController.cs', 'canal'],
     ]) {
       const bare = join(root, `${id}.git`);
       const work = join(root, `${id}-source`);
