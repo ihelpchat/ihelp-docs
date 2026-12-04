@@ -1,0 +1,92 @@
+---
+mcpGeneratedSha: 1e3a2eed632f6a34d4653c19188fe7ba99a6acac
+title: Buscar resumo do período
+description: "Retorna os números gerais do Track em um período: leads, origem confirmada, sem origem, sem resposta e tempo de primeira resposta."
+source: api
+contentType: referencia
+method: GET
+endpoint: /api/v2/track/overview
+tags:
+  - track
+  - relatorio
+---
+
+Retorna os números gerais do período e a comparação com o período anterior de mesmo tamanho.
+
+## Parâmetros de consulta
+
+<Params>
+<Param name="start" type="string" required>
+Data inicial, ISO 8601 (ex: `2026-11-01`).
+</Param>
+<Param name="end" type="string" required>
+Data final, incluída no período (ex: `2026-11-30`). O intervalo máximo é de 90 dias.
+</Param>
+</Params>
+
+## Exemplo
+
+```bash
+curl "https://apiv3.ihelpchat.com/api/v2/track/overview?start=2026-11-01&end=2026-11-30" \
+  -H "Authorization: Bearer $IHELP_TOKEN"
+```
+
+## Resposta
+
+Resposta resumida, com valores ilustrativos. O objeto real traz outros blocos, como `cobertura` e `chegadasPorHora`.
+
+<Response status="200 OK">
+
+```json
+{
+    "periodo": {
+        "start": "2026-11-01T00:00:00Z",
+        "endExclusive": "2026-12-01T00:00:00Z"
+    },
+    "leadsNoPeriodo": 310,
+    "origemConfirmada": 120,
+    "origemSugerida": 15,
+    "semOrigem": 175,
+    "semResposta": 22,
+    "primeiraRespostaMediaSegundos": 540,
+    "primeiraRespostaAmostra": 280,
+    "primeiraRespostaMedianaSegundos": 210,
+    "primeiraRespostaP90Segundos": 1800,
+    "delta": {
+        "leadsNoPeriodo": 25,
+        "origemConfirmada": 12,
+        "semOrigem": 9,
+        "semResposta": -3,
+        "primeiraRespostaAmostra": 20
+    }
+}
+```
+
+</Response>
+
+## Campos relevantes
+
+<Fields>
+<Field name="leadsNoPeriodo">
+Total de leads que chegaram no período.
+</Field>
+<Field name="origemConfirmada">
+Leads com origem medida por anúncio ou link.
+</Field>
+<Field name="semOrigem">
+Leads sem origem rastreada.
+</Field>
+<Field name="semResposta">
+Leads ainda sem resposta humana.
+</Field>
+<Field name="primeiraRespostaMediaSegundos">
+Tempo médio até a primeira resposta, em segundos, calculado sobre `primeiraRespostaAmostra` leads.
+</Field>
+<Field name="delta">
+Diferença de cada número contra o período anterior de mesmo tamanho.
+</Field>
+</Fields>
+
+## Erros
+
+`400` quando `start` é maior que `end` ou quando o período passa de 90 dias.
