@@ -286,7 +286,7 @@ export const httpServer = createServer(async (request, response) => {
       };
       let resolvedStep;
       const result = await answerQuestion(root, question, {
-        history, scope, page, guide: body.guide, widgetContext, actor,
+        history, scope, page, guide: body.guide, widgetContext, actor, origin: body.origin,
         onResolvedStep: (step) => { resolvedStep = step; },
       });
       const topic = topicForQuestion(question);

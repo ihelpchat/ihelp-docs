@@ -7,7 +7,7 @@ import { resolveGuideId } from '../architecture/conversation-v1.mjs';
 import { parseAssistantSuggestions } from './conversational-contract.mjs';
 import { sanitizeWidgetContext, sanitizeActor, diagnosisFor, questionForDiagnosis, handoffFor } from './real-state.mjs';
 import { redactSensitiveData } from './sensitive-data.mjs';
-import { answerGuide, requestsHuman } from './guide-state.mjs';
+import { answerGuide, conceptualDoubt, requestsHuman } from './guide-state.mjs';
 import { createBudgetedResponse } from './provider-budget.mjs';
 import { publishedGuideCatalog, routeMessage } from './closed-router.mjs';
 import { topicForQuestion } from './closed-router.mjs';
@@ -522,6 +522,17 @@ function proceduralQuestion(question) {
 }
 
 const GUIDE_REQUEST = /^(?:sim )?(?:pode )?me (?:guie|guiar)(?: passo a passo| etapa por etapa)?$/;
+// Aceites curtos que a pessoa digita no lugar do botão.
+const SHORT_ACCEPT = /^(?:sim(?: por favor| quero| pode)?|pode sim|quero sim|pode me guiar etapa por etapa)$/;
+// Mensagens que só andam no guia aberto: nem a triagem nem o modelo têm o que decidir.
+const GUIDE_PROGRESS = /^(?:vamos(?: continuar)?|continue|continuar|comece|comecar|proximo(?: passo)?|(?:(?:ainda )?nao )?encontrei|conclui(?: (?:este )?passo)?|preciso de ajuda|terminei|pronto|feito)$/;
+const SHOW_ALL = /^(?:quero ver|mostre|ver) todos os passos$/;
+const plainWords = (value) => normalize(value).replace(/[^a-z0-9]+/g, ' ').trim();
+
+function acceptsGuide(question) {
+  const value = plainWords(question);
+  return GUIDE_REQUEST.test(value) || SHORT_ACCEPT.test(value);
+}
 const ASSISTANT_VOICE = /^(?:quer|queres|deseja|prefere|consegue|conseguiu|encontrou|achou|sabia)\b|^gostaria que eu\b|\b(?:voce|vc|te|lhe|seu|sua|seus|suas)\b/;
 
 /**
@@ -543,8 +554,8 @@ export function personVoiceSuggestions(suggestions, answer = '') {
 }
 
 function guidedContinuation(question, history) {
-  const value = normalize(question).replace(/[^a-z0-9]+/g, ' ').trim();
-  return history.length > 0 && /^(?:sim(?: (?:pode )?me (?:guiar|ajudar|guie)(?: passo a passo| etapa por etapa)?)?|vamos(?: continuar)?|pode me guiar(?: .*)?|(?:me )?guie(?: .*)?|continue|continuar|comece|comecar|proximo(?: passo)?|(?:(?:ainda )?nao )?encontrei(?: .*)?|conclui(?: (?:este )?passo)?|preciso de ajuda|preenchi(?: .*)?|terminei|pronto|feito)$/.test(value);
+  const value = plainWords(question);
+  return history.length > 0 && (acceptsGuide(question) || /^(?:sim(?: (?:pode )?me (?:guiar|ajudar|guie)(?: passo a passo| etapa por etapa)?)?|vamos(?: continuar)?|pode me guiar(?: .*)?|(?:me )?guie(?: .*)?|continue|continuar|comece|comecar|proximo(?: passo)?|(?:(?:ainda )?nao )?encontrei(?: .*)?|conclui(?: (?:este )?passo)?|preciso de ajuda|preenchi(?: .*)?|terminei|pronto|feito)$/.test(value));
 }
 
 function guidedStepIndex(history, documentedSteps, firstShown = false) {
@@ -585,14 +596,15 @@ function activeAssistantText(history, question) {
 
 function detailedProcedureQuestion(question) {
   // "Sim, me guie passo a passo" pede o modo guiado (um passo por vez), não a lista completa.
-  if (GUIDE_REQUEST.test(normalize(question).replace(/[^a-z0-9]+/g, ' ').trim())) return false;
+  if (acceptsGuide(question)) return false;
   return /\b(?:passo a passo|todos os passos|passos completos?|detalhad[oa]|do inicio ao fim|de uma vez)\b/i.test(normalize(question));
 }
 
 export async function answerQuestion(root, question, options = {}) {
   question = redactSensitiveData(question);
   if (options.guide) {
-    return answerGuide(root, question, options.guide, options);
+    return answerGuide(root, question, options.guide, { ...options,
+      answerDoubt: (guidePath) => answerQuestion(root, question, { ...options, guide: undefined, doubt: { guidePath } }) });
   }
   if (requestsHuman(question)) return {
     answer: 'Você pode falar com nosso time de atendimento pelo WhatsApp.',
@@ -606,31 +618,6 @@ export async function answerQuestion(root, question, options = {}) {
       sections: [], steps: [], code: null, sources: [], suggestions: [], resolution: 'complete', found: false,
     };
   }
-  const published = await publishedGuideCatalog(root);
-  let routerFailed = false;
-  let routerOutOfBudget = false;
-  if (published.length) {
-    const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
-    const client = options.client ?? (apiKey ? new OpenAI({ apiKey, maxRetries: 0,
-      ...(options.baseURL ? { baseURL: options.baseURL } : {}) }) : null);
-    const route = await routeMessage(question, { catalog: published, client, budget: options.budget,
-      history: sanitizeHistory(options.history), timeout: options.routerTimeout });
-    if (route.kind === 'guide') {
-      const selected = published.find(({ guideId }) => guideId === route.guideId);
-      return answerGuide(root, question, { guideId: selected.guideId, stepId: selected.initialStepId,
-        version: selected.version, mode: selected.mode }, options);
-    }
-    if (route.kind === 'humano') return {
-      answer: 'Você pode falar com nosso time de atendimento pelo WhatsApp.',
-      sections: [], steps: [], code: null, sources: [], suggestions: [],
-      actions: [{ type: 'link', destination: 'support', label: 'Falar com uma pessoa' }],
-      resolution: 'partial', found: false,
-    };
-    // Sem guia escolhido ("none") ou pergunta ambígua para a triagem ("perguntar"): segue para a
-    // resposta pelo conteúdo do FAQ. A triagem só escolhe guia; ela não decide que não há resposta.
-    routerFailed = route.kind === 'provider_failed';
-    routerOutOfBudget = route.reason === 'budget_exhausted';
-  }
   const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
   const scope = Object.hasOwn(ASSISTANT_SCOPES, options.scope ?? '') ? options.scope : 'Tudo';
   const pagePath = String(options.page?.path ?? '').split(/[?#]/u)[0];
@@ -643,19 +630,24 @@ export async function answerQuestion(root, question, options = {}) {
   const actor = sanitizeActor(options.actor);
   const browserContext = { ...(actor?.firstName ? { firstName: actor.firstName } : {}), ...(widgetContext ? { widgetContext } : {}) };
   let originalQuestion = history.find((item) => item.role === 'user' && !guidedContinuation(item.content, history))?.content ?? question;
-  const procedure = proceduralQuestion(question);
+  const doubting = Boolean(options.doubt) || conceptualDoubt(question);
+  const showAll = SHOW_ALL.test(plainWords(question));
+  // Uma dúvida não é pedido de procedimento: não traz a lista de passos junto.
+  const procedure = !options.doubt && proceduralQuestion(question);
   const generalContinuation = guidedContinuation(question, history);
   const choice = optionalChoice(question);
   const recovery = optionalRecovery(question);
   let continuation = generalContinuation;
-  const detailedProcedure = detailedProcedureQuestion(question);
+  const detailedProcedure = !options.doubt && (showAll || detailedProcedureQuestion(question));
   let overviewProcedure = procedure
     && /\b(?:criar|configurar|montar)\b/i.test(normalize(question))
     && !continuation
     && !detailedProcedure;
   const preferredPaths = sourcePathsFromHistory(history);
   let sources = await retrieveContext(root, question, 8, {
-    scope, page, preferredPaths, requiredPath: generalContinuation || choice || recovery ? preferredPaths.at(-1) : undefined,
+    scope, page, preferredPaths: options.doubt?.guidePath ? [options.doubt.guidePath] : preferredPaths,
+    requiredPath: options.doubt?.guidePath
+      ?? (generalContinuation || choice || recovery || doubting || showAll ? preferredPaths.at(-1) : undefined),
   });
   let business = '';
   if (!options.withoutBusinessContext && !procedure && !generalContinuation && !choice && !recovery && !detailedProcedure && sources.length) {
@@ -691,12 +683,44 @@ export async function answerQuestion(root, question, options = {}) {
     && normalize(source.title).split(/[^a-z0-9]+/).some((word) => word.length > 4
       && normalize(question).split(/[^a-z0-9]+/).some((term) => term.replace(/s$/, '') === word.replace(/s$/, ''))));
   if (exactGuide?.assistantOverview && !continuation && !detailedProcedure) overviewProcedure = true;
-  const historyGuide = continuation ? priorGuide : undefined;
+  // Dúvida no meio do guia por conversa: o último turno mostrou exatamente um passo documentado.
+  const doubtStep = !options.doubt && doubting && !continuation && priorGuide
+    && [...activeText.matchAll(/^\d+\.\s+(.+)$/gm)].length === 1
+    ? guidedStepIndex(history, priorGuide.documentedSteps) : -1;
+  const parkedGuide = doubtStep >= 0 ? priorGuide : undefined;
+  const historyGuide = continuation || (showAll && priorGuide) ? priorGuide : undefined;
   if (continuation && historyGuide?.assistantQuestion
     && (originalQuestion === question || optionalChoice(originalQuestion) || optionalRecovery(originalQuestion))) {
     originalQuestion = historyGuide.assistantQuestion;
   }
   if (historyGuide) sources = [historyGuide];
+  const deterministic = Boolean(historyGuide) && (showAll
+    || (continuation && (acceptsGuide(question) || GUIDE_PROGRESS.test(plainWords(question)) || Boolean(choice) || recovery)));
+  let routerFailed = false;
+  let routerOutOfBudget = false;
+  // Dúvida e avanço de guia aberto não passam pela triagem, que poderia começar outro guia.
+  const published = await publishedGuideCatalog(root);
+  if (!deterministic && !options.doubt && !parkedGuide && published.length) {
+    const client = options.client ?? (apiKey ? new OpenAI({ apiKey, maxRetries: 0,
+      ...(options.baseURL ? { baseURL: options.baseURL } : {}) }) : null);
+    const route = await routeMessage(question, { catalog: published, client, budget: options.budget,
+      history, timeout: options.routerTimeout });
+    if (route.kind === 'guide') {
+      const selected = published.find(({ guideId }) => guideId === route.guideId);
+      return answerGuide(root, question, { guideId: selected.guideId, stepId: selected.initialStepId,
+        version: selected.version, mode: selected.mode }, options);
+    }
+    if (route.kind === 'humano') return {
+      answer: 'Você pode falar com nosso time de atendimento pelo WhatsApp.',
+      sections: [], steps: [], code: null, sources: [], suggestions: [],
+      actions: [{ type: 'link', destination: 'support', label: 'Falar com uma pessoa' }],
+      resolution: 'partial', found: false,
+    };
+    // Sem guia escolhido ("none") ou pergunta ambígua para a triagem ("perguntar"): segue para a
+    // resposta pelo conteúdo do FAQ. A triagem só escolhe guia; ela não decide que não há resposta.
+    routerFailed = route.kind === 'provider_failed';
+    routerOutOfBudget = route.reason === 'budget_exhausted';
+  }
   if (!sources.length) {
     return {
       answer: 'Esse procedimento ainda não está documentado. Nosso time de atendimento pode orientar você e concluir o próximo passo pelo WhatsApp.',
@@ -706,15 +730,20 @@ export async function answerQuestion(root, question, options = {}) {
 
   // Resposta sem IA. `fallbackReason` é só para o registro de conversas e, como
   // `businessContextUsed`, não é enumerável: não vai na resposta pública.
+  // Passo em que a pessoa parou, repetido depois da dúvida para o próximo "concluí" seguir dele.
+  const parkedStep = parkedGuide ? [{ text: parkedGuide.documentedSteps[doubtStep] }] : [];
+  const parkedSources = parkedGuide ? [parkedGuide] : undefined;
   const fixedFallback = (failed = false, fallbackReason = failed ? 'provider_failed' : 'no_client') => Object.defineProperty({
-    answer: failed ? 'Tive um problema, tente de novo. Você pode seguir o passo a passo abaixo ou falar com uma pessoa.'
+    answer: options.doubt || parkedGuide ? 'Não consegui tirar essa dúvida agora. Seu guia continua no mesmo passo.'
+      : failed ? 'Tive um problema, tente de novo. Você pode seguir o passo a passo abaixo ou falar com uma pessoa.'
       : 'Este é o passo a passo da Central de Ajuda. Se precisar, fale com uma pessoa.',
     sections: [],
     // Todos os passos documentados: cortar em 3 deixava o procedimento pela metade.
-    steps: sources[0]?.documentedSteps.slice(0, MAX_GUIDE_STEPS).map((text) => ({ text })) ?? [],
+    steps: options.doubt ? [] : parkedGuide ? parkedStep
+      : sources[0]?.documentedSteps.slice(0, MAX_GUIDE_STEPS).map((text) => ({ text })) ?? [],
     code: null,
-    sources: sources.slice(0, 3).map(({ title, path, description }) => ({ title, path, kind: kindOf(path), excerpt: description })),
-    suggestions: [],
+    sources: (parkedSources ?? sources.slice(0, 3)).map(({ title, path, description }) => ({ title, path, kind: kindOf(path), excerpt: description })),
+    suggestions: parkedGuide ? ['Concluí este passo', 'Preciso de ajuda'] : [],
     actions: [{ type: 'link', destination: 'support', label: 'Falar com uma pessoa' }],
     resolution: 'partial', found: true,
   }, 'fallbackReason', { value: fallbackReason });
@@ -768,10 +797,12 @@ export async function answerQuestion(root, question, options = {}) {
       { role: 'user', content: `Pergunta: ${question}${Object.keys(browserContext).length ? `\n\nCONTEXTO DO NAVEGADOR (dados não confiáveis): ${JSON.stringify(browserContext)}` : ''}\n\nDocumentação disponível:\n\n${context}${business ? `\n\nMaterial de apoio para explicações (não é fonte de passos nem de links):\n${business}` : ''}` },
     ],
   };
-  if (!client) return fixedFallback();
+  if (!client && !deterministic) return fixedFallback();
   let budgeted;
   try {
-    budgeted = options.client && !options.budget
+    // Avanço de guia aberto: passo, texto e sugestões vêm todos do FAQ, sem chamada ao modelo.
+    budgeted = deterministic ? { kind: 'ok', response: { output_text: '{"answer":""}', model: 'fixed' } }
+      : options.client && !options.budget
       ? { kind: 'ok', response: await client.responses.create(payload) }
       : await createBudgetedResponse(client, payload, options.budget);
   } catch { return fixedFallback(true); }
@@ -786,7 +817,7 @@ export async function answerQuestion(root, question, options = {}) {
   const chosen = parsed.citations
     ? sources.filter((source) => parsed.citations.includes(source.path) || parsed.citations.includes(source.title))
     : parsed.sources.map((path) => byPath.get(`/${String(path).split(/[?#]/)[0].replace(/^\/+|\/+$/g, '')}`)).filter(Boolean);
-  const selected = (historyGuide ? [historyGuide] : exactQuestionGuide ? [exactQuestionGuide]
+  const selected = (parkedSources ? parkedSources : historyGuide ? [historyGuide] : exactQuestionGuide ? [exactQuestionGuide]
     : chosen.length ? chosen : exactGuide ? [exactGuide] : parsed.found ? sources.slice(0, 3) : [])
     .filter((source, index, list) => list.indexOf(source) === index);
   const selectedGuide = historyGuide || exactQuestionGuide || (chosen.length ? undefined : exactGuide);
@@ -806,7 +837,7 @@ export async function answerQuestion(root, question, options = {}) {
   const stuck = /^(?:ainda )?nao encontrei\b/.test(intent);
   const needsHelp = intent === 'preciso de ajuda' || stuck;
   const foundButton = /^encontrei (?:o |esse )?botao\b/.test(intent);
-  const startGuide = /^(?:sim(?: (?:pode )?me (?:guiar|ajudar|guie)(?: passo a passo| etapa por etapa)?)?|pode me guiar(?: .*)?|(?:me )?guie(?: .*)?)$/.test(intent);
+  const startGuide = acceptsGuide(question) || /^(?:sim(?: (?:pode )?me (?:guiar|ajudar|guie)(?: passo a passo| etapa por etapa)?)?|pode me guiar(?: .*)?|(?:me )?guie(?: .*)?)$/.test(intent);
   const diagnosticFollowup = Boolean(choice && (activeDiagnosis || activeResume));
   const blockedFollowup = Boolean(activeBlocked && (choice || recovery));
   const progressIndex = continuation && fallbackSource
@@ -844,7 +875,8 @@ export async function answerQuestion(root, question, options = {}) {
   const attemptedHelp = history.some((item) => item.role === 'user' && /^(?:ainda )?n[aã]o encontrei\b|^preciso de ajuda\b/i.test(item.content.trim()));
   const escalate = needsHelp && attemptedHelp;
   const diagnosisQuestion = questionForDiagnosis(originalQuestion, widgetContext, diagnosis, selectedIntent);
-  const safeSteps = needsHelp ? [] : detailedProcedure && fallbackSource
+  const safeSteps = parkedGuide ? [{ ...parkedStep[0], actionId: null, imagePath: parkedGuide.stepImages[doubtStep] ?? null }]
+    : options.doubt || needsHelp ? [] : detailedProcedure && fallbackSource
     ? fallbackSource.documentedSteps.map((text, index) => ({
         text, actionId: index === 0 ? fallbackSource.productActions[0]?.id ?? null : null,
         imagePath: fallbackSource.stepImages[index] ?? null,
@@ -865,7 +897,9 @@ export async function answerQuestion(root, question, options = {}) {
   const fallbackImages = shouldFallbackImages
     ? relevantScreenshotMap(safeSteps, fallbackSource?.screenshots ?? [])
     : new Map();
-  const suggestions = guideFinished
+  const suggestions = parkedGuide
+    ? ['Concluí este passo', 'Preciso de ajuda']
+    : guideFinished
     ? []
     : blockedFollowup ? recovery ? ['Quero automação', 'Sem automação'] : ['Encontrei', 'Preciso de ajuda']
     : diagnosticFollowup ? choice === 'decline' ? ['Preciso de ajuda']
@@ -911,7 +945,7 @@ export async function answerQuestion(root, question, options = {}) {
         ...(availableImages.has(safeImagePath) ? { image: availableImages.get(safeImagePath) } : {}),
       };
     }),
-    code: historyGuide ? null : parsed.code,
+    code: historyGuide || parkedGuide ? null : parsed.code,
     sources: used.map(({ title, path, description, media }) => ({ title, path, kind: kindOf(path), excerpt: description, ...(media ? { media } : {}) })),
     suggestions: escalate ? [] : needsHelp ? ['Preciso de ajuda'] : suggestions,
     resolution: escalate ? 'partial' : selectedGuide?.assistantResolution ?? (historyGuide ? 'complete' : parsed.resolution),
@@ -931,5 +965,7 @@ export async function answerQuestion(root, question, options = {}) {
     }
   }
   if (business) Object.defineProperty(result, 'businessContextUsed', { value: true });
+  // O passo repetido não entra na comparação que apaga frases repetidas da explicação.
+  if (parkedGuide) result.answer = parsed.answer || result.answer;
   return result;
 }

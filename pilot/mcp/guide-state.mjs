@@ -26,6 +26,15 @@ export function requestsHuman(value) {
   }
   return false;
 }
+/**
+ * Dúvida sobre o passo (o que é, por que, para que serve), não um comando do guia nem um pedido de
+ * outra tarefa. "Como criar …" continua fora de propósito.
+ */
+export function conceptualDoubt(question) {
+  const value = plain(question).replace(/[^a-z0-9?]+/g, ' ').trim();
+  if (/^deu certo\? (?:sim|nao)\b/.test(value) || /^(?:preciso de ajuda|(?:ainda )?nao encontrei)\b/.test(value)) return false;
+  return /^(?:(?:mas|e) )?(?:o que|que e|por que|porque|pra que|para que|qual (?:a diferenca|o motivo)|quanto tempo|como (?:assim|e|confirmo|sei|saber)|onde (?:encontro|fica|esta|acho)|posso|preciso (?:ter|de um|de uma|mesmo)|tem como|e se|nao entendi)\b/.test(value);
+}
 const failure = (value) => /(?:deu certo\? nao|nao deu certo|nao funcionou)/.test(value);
 const guideIds = new Set(canonicalGuideIds);
 
@@ -51,6 +60,14 @@ async function publishedGuide(root, guideId) {
     return null;
   }
   return visit(base);
+}
+
+// `fallbackReason` e `businessContextUsed` não são enumeráveis: copiar a resposta os perderia.
+export function withMeta(from, to) {
+  for (const key of ['fallbackReason', 'businessContextUsed']) {
+    if (from[key] !== undefined) Object.defineProperty(to, key, { value: from[key] });
+  }
+  return to;
 }
 
 function reply(source, step, answer, options = {}) {
@@ -141,6 +158,17 @@ export async function answerGuide(root, question, state, options = {}) {
   if (!source || !current || state.version !== guide.version || state.mode !== guide.mode) return safe;
   const path = guideStatePath(state.stateToken, guide, current.stepId);
   const tokenValid = Boolean(path);
+  // Responder uma dúvida não anda no guia, por isso não exige token (o widget do app não o guarda).
+  if (options.answerDoubt && !state.choiceId && conceptualDoubt(question)) {
+    const doubt = await options.answerDoubt(source.path);
+    // No app o guia é local; `guide` + in_progress faria o widget esconder o texto da resposta.
+    if (options.origin === 'app') return withMeta(doubt, { ...doubt, steps: [], suggestions: [], resolution: 'partial' });
+    const parked = reply(source, current, doubt.answer, { path: path ?? [current.stepId], steps: [] });
+    if (!tokenValid) delete parked.guide.stateToken;
+    else parked.guide.stateToken = state.stateToken;
+    return withMeta(doubt, { ...parked, sections: doubt.sections, found: doubt.found,
+      ...(doubt.actions ? { actions: doubt.actions } : {}), ...(doubt.model ? { model: doubt.model } : {}) });
+  }
   const finish = (outcome, finalPath) => {
     if (outcome === 'complete') return reply(source, current, 'Você concluiu o guia.', { path: finalPath, steps: [], suggestions: [], resolution: 'complete' });
     if (outcome === 'paused') return reply(source, current, 'Guia pausado. Quando puder, recomece deste passo.', { path: finalPath, steps: [], suggestions: ['Recomeçar', 'Falar com uma pessoa'], resolution: 'partial' });
