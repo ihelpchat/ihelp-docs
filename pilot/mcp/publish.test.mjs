@@ -218,6 +218,41 @@ try {
   assert.equal((await revert(root, { publicacao: pending.id, requestedBy })).estado, 'cancelada');
   assert.equal(pulls.at(-1).state, 'closed');
 
+  // Reversão aberta segura o deploy e o estado da publicação já mergeada pelo lote.
+  const open = async (suffix) => {
+    const item = { ...article, path: `${path}-${suffix}` };
+    const valid = await publish(root, { articles: [item], requestedBy });
+    const record = await publish(root, { articles: [item], revisao: valid.revisao, requestedBy });
+    mergeByLote(record.pr.numero);
+    return record;
+  };
+  const state = async ({ id }, extra) => (await status(root, { publicacao: id, requestedBy, ...extra })).estado;
+  await advancePending(root);
+  const held = await open('retida');
+  const holding = await revert(root, { publicacao: held.id, requestedBy });
+  const before = dispatches.length;
+  await advancePending(root);
+  assert.equal(await state(held, { redisparar: true }), 'aguardando_deploy');
+  assert.equal(dispatches.length, before, 'reversão aberta não dispara o deploy da publicação');
+  await deploy('site'); await deploy('assistant'); // deploy de terceiros leva um descendente do merge
+  await advancePending(root);
+  assert.equal(await state(held), 'aguardando_deploy', 'não conclui com reversão aberta');
+  // Reversão cancelada libera a publicação.
+  pulls[holding.pr.numero - 1].state = 'closed';
+  await advancePending(root); await advancePending(root);
+  assert.equal(await state(held), 'concluida');
+  // Reversão que vai ao ar encerra a original como revertida, sem passar por concluida.
+  const undone = await open('revertida');
+  const undoing = await revert(root, { publicacao: undone.id, requestedBy });
+  mergeByLote(undoing.pr.numero);
+  await advancePending(root);
+  await deploy('site'); await deploy('assistant');
+  await advancePending(root); await advancePending(root);
+  assert.equal(await state(undoing), 'concluida');
+  const final = await status(root, { publicacao: undone.id, requestedBy });
+  assert.equal(final.estado, 'revertida');
+  assert.ok(!final.eventos.some(({ evento }) => ['concluida', 'deploy_disparado'].includes(evento)));
+
   // Edição de página sem histórico do MCP continua protegida (M5.60).
   await assert.rejects(publish(root, { articles: [{ ...article, path: 'docs/principais-duvidas' }], requestedBy }), code('HUMAN_EDIT'));
   console.log('publicação direta: ok');

@@ -138,10 +138,10 @@ O MCP **nunca faz merge**. O fluxo é: validar → PR → revisão independente 
 4. Depois do merge, o serviço dispara `deploy.yml` com `target=production` (a cada `PUBLISH_POLL_MS`, padrão 5 min, ou ao chamar `faq_publicacao`). É o deploy completo: site **e** imagem nova do assistente, que é de onde vem o corpus em `content/docs`. A aprovação do environment `production` continua exigida. Como o deploy é completo, ele leva também o restante que estiver na branch base.
 5. A publicação só vira `concluida` quando `release.json` do site e `/health` do assistente apontam para um commit que contém o merge. `redisparar: true` repete um deploy que falhou ou foi recusado.
 
-Estados: `aguardando_revisao` → `aguardando_deploy` → `concluida`; ou `bloqueada` e `cancelada`.
+Estados: `aguardando_revisao` → `aguardando_deploy` → `concluida`; ou `bloqueada`, `cancelada` e `revertida`.
 
 - **Despublicação** (`faq_despublicar`): remove o arquivo e a entrada do menu. Recusa página `manual: true`, página de guia (`guideId`), página citada na matriz de cobertura e remoção que quebraria link de outra página.
-- **Reversão** (`faq_reverter`): antes do merge, fecha a PR; depois, abre outra PR que restaura bytes e posição no menu, pelo mesmo fluxo. Recusa se a página mudou depois da publicação.
+- **Reversão** (`faq_reverter`): antes do merge, fecha a PR; depois, abre outra PR que restaura bytes e posição no menu, pelo mesmo fluxo. Recusa se a página mudou depois da publicação. Enquanto a reversão não for cancelada, a original não dispara deploy nem vira `concluida`; quando a reversão conclui, a original vira `revertida`. Um deploy já disparado não é cancelado (recuse-o na aprovação do environment), e o deploy de outra publicação leva a branch base inteira, inclusive o merge ainda não revertido.
 - **Audit:** cada publicação fica em `MCP_STATE_DIR/.publicacoes/<id>.json` (ator, datas, eventos, conteúdo antes e depois) e cada evento vai para `.audit/docs-submissions.jsonl`. Eventos automáticos usam o ator `service:faq-publicador`.
 - **Limite conhecido:** atualizar página existente segue a proteção de edição humana (M5.60), que lê o histórico Git em `DOCS_ROOT`. A imagem `Dockerfile.mcp` não leva `.git`, então ali só páginas novas passam; atualização é recusada com `HUMAN_EDIT` e segue por `docs_submit_package`.
 

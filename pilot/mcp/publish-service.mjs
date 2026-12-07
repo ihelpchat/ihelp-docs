@@ -64,6 +64,10 @@ async function note(root, record, actor, evento, detalhe) {
   await auditOperation(root, { actor, operation: `faq_${record.tipo}`, target: record.arquivos.map(({ path }) => path), result: evento, reference: record.pr?.branch });
 }
 
+// Reversão que ainda vale: nem cancelada nem, ela própria, desfeita.
+const reversalOf = async (root, id) => (await records(root))
+  .find((record) => record.reverteDe === id && !['cancelada', 'revertida'].includes(record.estado));
+
 const view = ({ arquivos, ...record }) => ({ ...record, paginas: arquivos.map(({ path }) => path) });
 
 function requireActor(actor) {
@@ -183,7 +187,7 @@ export function revert(root, { publicacao, requestedBy }) {
       await note(root, original, requestedBy, 'cancelada', 'PR fechada antes do merge');
       return view(original);
     }
-    const repeated = (await records(root)).find((record) => record.reverteDe === original.id && record.estado !== 'cancelada');
+    const repeated = await reversalOf(root, original.id);
     if (repeated) return view(repeated);
     const changes = [];
     const positions = new Map();
@@ -252,6 +256,14 @@ async function advance(root, record, actor, { redisparar = false, dispatch = tru
     record.estado = 'aguardando_deploy';
     await note(root, record, actor, 'merge_pelo_lote', record.mergeSha);
   }
+  // Com reversão aberta, não dispara deploy nem conclui: um commit descendente também contém o merge.
+  const reversal = await reversalOf(root, record.id);
+  if (reversal?.estado === 'concluida') {
+    record.estado = 'revertida';
+    await note(root, record, actor, 'revertida', `desfeita pela publicação ${reversal.id}`);
+    return;
+  }
+  if (reversal) return save(root, record);
   if (!process.env.PUBLISH_SITE_URL || !process.env.PUBLISH_ASSISTANT_URL) return;
   record.noAr = await live(record);
   if (record.noAr.site && record.noAr.assistente) {
