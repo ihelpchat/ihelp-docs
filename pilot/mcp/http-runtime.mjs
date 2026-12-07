@@ -368,6 +368,13 @@ export const httpServer = createServer(async (request, response) => {
 
 httpServer.listen(port, '0.0.0.0', () => console.error(`iHelp Docs MCP ouvindo na porta ${port}`));
 
+// Depois do merge pelo lote, ninguém precisa chamar o MCP: o serviço dispara o deploy e confirma.
+if (process.env.PUBLISH_ENABLED === 'true') {
+  const { advancePending } = await import('./publish-service.mjs');
+  setInterval(() => advancePending(root).catch(() => console.error('Falha ao avançar publicações')),
+    Number(process.env.PUBLISH_POLL_MS) || 5 * 60_000).unref();
+}
+
 process.on('SIGINT', async () => {
   await mcpHandler.close();
   httpServer.close(() => process.exit(0));
