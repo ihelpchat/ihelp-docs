@@ -24,7 +24,8 @@ const request = {
   before: snapshot,
   after: snapshot,
 };
-const envNames = ['GITHUB_TOKEN', 'GITHUB_READ_TOKEN', 'OPENAI_API_KEY', 'MCP_STATE_DIR', 'PRODUCT_GITHUB_REF', 'BACKEND_GITHUB_REF'];
+const envNames = ['GITHUB_TOKEN', 'GITHUB_READ_TOKEN', 'OPENAI_API_KEY', 'MCP_STATE_DIR', 'PRODUCT_GITHUB_REF', 'BACKEND_GITHUB_REF',
+  'PUBLISH_ENABLED', 'PUBLISH_SITE_URL', 'PUBLISH_ASSISTANT_URL'];
 const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
 const originalFetch = globalThis.fetch;
 const originalRegisterTool = McpServer.prototype.registerTool;
@@ -35,6 +36,9 @@ async function exercise(label, readToken) {
   if (readToken) process.env.GITHUB_READ_TOKEN = readToken;
   else delete process.env.GITHUB_READ_TOKEN;
   delete process.env.OPENAI_API_KEY;
+  process.env.PUBLISH_ENABLED = 'true';
+  process.env.PUBLISH_SITE_URL = 'https://site.example.test';
+  process.env.PUBLISH_ASSISTANT_URL = 'https://assistant.example.test';
   process.env.MCP_STATE_DIR = await mkdtemp(join(tmpdir(), 'm514-token-routing-'));
   process.env.PRODUCT_GITHUB_REF = `token-test-front-${label}`;
   process.env.BACKEND_GITHUB_REF = `token-test-back-${label}`;
@@ -57,6 +61,9 @@ async function exercise(label, readToken) {
     if (parsed.pathname.endsWith('/git/trees/token-test-front-' + label) || parsed.pathname.endsWith('/git/trees/token-test-back-' + label)) {
       return { ok: true, json: async () => ({ tree: [{ type: 'blob', path: 'src/Contacts/index.tsx' }] }) };
     }
+    // faq_publicacao e faq_reverter leem e fecham a PR aberta pela publicação.
+    if (parsed.pathname.endsWith('/pulls/321')) return { ok: true, json: async () => ({ merged: false, state: 'open' }) };
+    if (method === 'GET' && parsed.pathname.endsWith('/publicacao-nova.mdx')) return { ok: false, status: 404, json: async () => ({}) };
     if (parsed.pathname.endsWith('/pulls')) return { ok: true, json: async () => ({ html_url: 'https://github.com/ihelpchat/ihelp-docs/pull/321' }) };
     if (parsed.pathname.endsWith('/git/refs')) return { ok: true, json: async () => ({}) };
     if (parsed.pathname.includes('/contents/')) {
@@ -70,7 +77,29 @@ async function exercise(label, readToken) {
   };
 
   const reached = new Map();
+  // As faq_* têm entrada própria e dependem umas das outras (revisao e id), então rodam em sequência.
+  const publication = async (name, args) => {
+    const { config, callback } = tools.get(name);
+    const start = calls.length;
+    const result = await callback(config.inputSchema.parse({ ...args, requestedBy: request.requestedBy }));
+    assert.ok(!result.isError, `${name}: ${result.content[0].text}`);
+    reached.set(name, [...(reached.get(name) ?? []), ...calls.slice(start)]);
+    return JSON.parse(result.content[0].text);
+  };
+  const articles = [{ ...article, path: 'docs/teste/publicacao-nova' }];
+  const { revisao } = await publication('faq_publicar', { articles });
+  const { id } = await publication('faq_publicar', { articles, revisao });
+  await publication('faq_publicacao', { publicacao: id });
+  await publication('faq_reverter', { publicacao: id });
+  const paths = ['docs/teste/remocao-faq'];
+  const removal = await publication('faq_despublicar', { paths });
+  await publication('faq_despublicar', { paths, revisao: removal.revisao });
+
   for (const [name, { config, callback }] of tools) {
+    if (name.startsWith('faq_')) {
+      assert.ok(reached.get(name)?.length, `${name} precisa ser exercitada com chamadas ao GitHub`);
+      continue;
+    }
     const start = calls.length;
     const source = name === 'docs_delete_article' ? { ...request, path: 'docs/teste/remocao-isolada' }
       : name === 'capturar_telas'
