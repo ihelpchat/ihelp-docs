@@ -31,7 +31,7 @@ const probeCurrentJourneyAccount = async () => {
   return probeJourneyAccount(process.env);
 };
 const lockedJourneyProbe = () => withJourneyGate(probeCurrentJourneyAccount);
-const actorTools = new Set(['docs_product_context', 'docs_plan_content', 'docs_generate_package', 'docs_submit_package', 'docs_delete_article', 'docs_update_article', 'docs_submit_article', 'criar_guia', 'atualizar_por_deploy', 'atualizar_codigo_produto']);
+const actorTools = new Set(['docs_product_context', 'docs_plan_content', 'docs_generate_package', 'docs_submit_package', 'docs_delete_article', 'docs_update_article', 'docs_submit_article', 'criar_guia', 'atualizar_por_deploy', 'atualizar_codigo_produto', 'faq_publicar', 'faq_despublicar', 'faq_reverter', 'faq_publicacao']);
 const requestedBySchema = z.string().optional().describe('Ator opcional; se informado, deve coincidir com o ator da credencial');
 const confirmationsSchema = z.array(z.string().max(300)).max(8).optional();
 const contentRequestSchema = z.object({
@@ -88,7 +88,7 @@ export function journeyTaskSummary(record) {
 export function buildServer(root = process.env.DOCS_ROOT ?? new URL('../', import.meta.url).pathname) {
   const server = new McpServer(
     { name: 'ihelp-docs', version: '0.1.0' },
-    { instructions: 'Consulte a base antes de criar conteúdo. Envie sempre como draft ou pull request; nunca publique credenciais ou dados pessoais.' },
+    { instructions: 'Consulte a base antes de criar conteúdo. Envie sempre como draft ou pull request; para levar ao ar use faq_publicar, que abre a PR e espera revisão independente e lote. Nunca publique credenciais ou dados pessoais.' },
   );
   const registerTool = (name, config, callback) => {
     if (config.mutates) config = { ...config, inputSchema: config.inputSchema.safeExtend({ confirmations: confirmationsSchema }) };
@@ -421,6 +421,40 @@ export function buildServer(root = process.env.DOCS_ROOT ?? new URL('../', impor
       return textResult(error instanceof SubmitArticleError ? { error: error.message, code: error.code } : { error: 'Não foi possível enviar o pacote', code: 'SUBMIT_FAILED' }, true);
     }
   });
+
+  const publicationId = z.string().regex(/^[a-f0-9]{32}$/).describe('Id devolvido por faq_publicar, faq_despublicar ou faq_reverter');
+  const revision = z.string().regex(/^[a-f0-9]{64}$/).optional()
+    .describe('Sem revisao: só valida e mostra o que mudaria. Com a revisao devolvida pela validação: abre a PR.');
+  const publicationTool = (name, config, run) => registerTool(name, { mutates: true, ...config }, async (args) => {
+    try {
+      const publisher = await import('./publish-service.mjs');
+      return textResult(await run(publisher, args));
+    } catch (error) {
+      return textResult(error instanceof SubmitArticleError ? { error: error.message, code: error.code }
+        : { error: 'Falha na publicação', code: 'PUBLISH_FAILED' }, true);
+    }
+  });
+
+  publicationTool('faq_publicar', {
+    description: 'Publica um artigo ou pacote validado: valida, devolve a revisao e, com ela, abre a PR. Não faz merge: a PR passa por revisão independente e lote; depois o deploy atualiza site e assistente. Acompanhe por faq_publicacao.',
+    inputSchema: z.strictObject({ articles: z.array(articleSchema).min(1).max(8), revisao: revision, requestedBy: requestedBySchema }),
+  }, (publisher, args) => publisher.publish(root, args));
+
+  publicationTool('faq_despublicar', {
+    description: 'Tira páginas do ar (arquivo e menu) pelo mesmo fluxo de faq_publicar: validação, PR, revisão, lote e deploy.',
+    inputSchema: z.strictObject({ paths: z.array(z.string()).min(1).max(8), revisao: revision, requestedBy: requestedBySchema }),
+  }, (publisher, args) => publisher.unpublish(root, args));
+
+  publicationTool('faq_reverter', {
+    description: 'Desfaz uma publicação. Antes do merge, fecha a PR; depois, abre outra PR que restaura o conteúdo anterior.',
+    inputSchema: z.strictObject({ publicacao: publicationId, requestedBy: requestedBySchema }),
+  }, (publisher, args) => publisher.revert(root, args));
+
+  publicationTool('faq_publicacao', {
+    description: 'Mostra e faz avançar uma publicação (ator, datas e eventos). Sem publicacao, lista as registradas. Só devolve "concluida" quando site e assistente servem o merge.',
+    inputSchema: z.strictObject({ publicacao: publicationId.optional(), requestedBy: requestedBySchema,
+      redisparar: z.boolean().optional().describe('true dispara de novo o deploy, quando o anterior falhou ou foi recusado') }),
+  }, (publisher, args) => publisher.status(root, args));
 
   registerTool('docs_delete_article', {
     mutates: true,

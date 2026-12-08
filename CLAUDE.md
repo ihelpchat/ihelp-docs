@@ -67,3 +67,7 @@ Every push to `main` triggers `.github/workflows/deploy.yml` → builds with `np
   - `docs/sobre-o-sistema/atendimento.md` → `/docs#listas-personalizadas`
 - 2 pages embed `tella.tv` videos because no local `.mp4` exists for them.
 - API sections "Regras da Meta" and "Ver Logs de Erro" were intentionally excluded (contained internal tokens/webhooks).
+
+## Publicação direta pelo MCP (`pilot/mcp/publish-service.mjs`)
+
+`faq_publicar` / `faq_despublicar` / `faq_reverter` / `faq_publicacao` operam sobre `pilot/`. O MCP nunca faz merge: abre PR, que passa por revisão independente e lote (`lote/build-and-test`); só então dispara o deploy completo (site e assistente). Contrato, estados e variáveis: `pilot/mcp/README.md`, seção "Publicação direta". Testes: `node mcp/publish.test.mjs` dentro de `pilot/` (sem rede).

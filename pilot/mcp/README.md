@@ -41,6 +41,7 @@ Para gerar conteúdo com grounding de código, configure `PRODUCT_LOCAL_CHECKOUT
 - `docs_submit_article`: cria draft local ou pull request; no HTTP, o ator vem da credencial.
 - `docs_product_context`: consulta frontend e backend no GitHub, além de sinais agregados de suporte e cobertura editorial.
 - `docs_plan_content` e `docs_generate_package`: planejam e geram FAQ, tutorial e ações guiadas sem vídeo.
+- `faq_publicar`, `faq_despublicar`, `faq_reverter` e `faq_publicacao`: publicação direta (ver [Publicação direta](#publicação-direta)).
 - `criar_guia`: writer informa `guideId`, `topic`, `module` e `description`; recebe `planId`, `plan`, `questions` e `questionIds`. Na retomada reenvia o pedido original, esses três campos e `answers` na mesma ordem. O estado em `MCP_STATE_DIR/.guide-plans` guarda hashes do pedido, plano, respostas e guia anterior, ids das perguntas, ator, fonte e expiração; não guarda texto livre do pedido ou das perguntas. Qualquer diferença exige refazer o plano. Fontes alteradas também exigem novo plano; repetição das mesmas respostas devolve o mesmo draft. O resultado passa por `docs_submit_package` em modo `draft`, retorna `reviewRequired: true` e exige revisão humana para publicar.
 - `docs_submit_package`: aceita `articles` para create/update e `deletes` para remoção, com `mode: dry_run | draft | pull_request`; na PR atualiza MDX e os `meta.json` afetados.
 - `docs_update_article` e `docs_delete_article`: atualizam ou removem por PR revisável.
@@ -143,6 +144,25 @@ O estado enviado pelo cliente serve apenas como hint relacionado à intenção: 
 Antes de revisar um conteúdo, a IA deve buscar duplicidades com `docs_search`, carregar a versão integral com `docs_get_article`, validar o resultado e enviá-lo como draft ou pull request. `npm run content:audit` aplica as mesmas regras à base completa; `npm run content:migrate` importa o legado e já executa a normalização editorial.
 
 Em produção, a próxima evolução do MCP é trocar a chave compartilhada por OAuth e identidade por usuário.
+
+## Publicação direta
+
+O MCP **nunca faz merge**. O fluxo é: validar → PR → revisão independente → lote → deploy → conferência.
+
+1. `faq_publicar` recebe `articles` (1 a 8, mesmo contrato de `docs_validate_article`) e, sem `revisao`, só valida: gate público completo, sem `<AConfirmar>`, sem guia que exija prova manual e sem sobrescrever edição humana. Devolve o MDX final e a `revisao`.
+2. Com a mesma `revisao`, abre a PR na `GITHUB_BASE_BRANCH` (MDX e `meta.json`). Se o conteúdo ou a base mudou, recusa. Repetir a chamada não abre outra PR.
+3. A PR espera revisão independente e entra pelo lote. O serviço só aceita o merge se o head da PR tiver o status `lote/build-and-test` verde (gravado pelo `lote.sh mergear`, que confere a aprovação de cada head). Merge sem esse status deixa a publicação `bloqueada`. Quem tem escrita no repositório consegue gravar o status à mão: a garantia é de processo, não contra um colaborador mal-intencionado.
+4. Depois do merge, o serviço dispara `deploy.yml` com `target=production` (a cada `PUBLISH_POLL_MS`, padrão 5 min, ou ao chamar `faq_publicacao`). É o deploy completo: site **e** imagem nova do assistente, que é de onde vem o corpus em `content/docs`. A aprovação do environment `production` continua exigida. Como o deploy é completo, ele leva também o restante que estiver na branch base.
+5. A publicação só vira `concluida` quando `release.json` do site e `/health` do assistente apontam para um commit que contém o merge. `redisparar: true` repete um deploy que falhou ou foi recusado.
+
+Estados: `aguardando_revisao` → `aguardando_deploy` → `concluida`; ou `bloqueada`, `cancelada` e `revertida`.
+
+- **Despublicação** (`faq_despublicar`): remove o arquivo e a entrada do menu. Recusa página `manual: true`, página de guia (`guideId`), página citada na matriz de cobertura e remoção que quebraria link de outra página.
+- **Reversão** (`faq_reverter`): antes do merge, fecha a PR; depois, abre outra PR que restaura bytes e posição no menu, pelo mesmo fluxo. Recusa se a página mudou depois da publicação. Enquanto a reversão não for cancelada, a original não dispara deploy nem vira `concluida`; quando a reversão conclui, a original vira `revertida`. Um deploy já disparado não é cancelado (recuse-o na aprovação do environment), e o deploy de outra publicação leva a branch base inteira, inclusive o merge ainda não revertido.
+- **Audit:** cada publicação fica em `MCP_STATE_DIR/.publicacoes/<id>.json` (ator, datas, eventos, conteúdo antes e depois) e cada evento vai para `.audit/docs-submissions.jsonl`. Eventos automáticos usam o ator `service:faq-publicador`.
+- **Limite conhecido:** atualizar página existente segue a proteção de edição humana (M5.60), que lê o histórico Git em `DOCS_ROOT`. A imagem `Dockerfile.mcp` não leva `.git`, então ali só páginas novas passam; atualização é recusada com `HUMAN_EDIT` e segue por `docs_submit_package`.
+
+Configuração no serviço (desligado por padrão): `PUBLISH_ENABLED=true`, `PUBLISH_SITE_URL`, `PUBLISH_ASSISTANT_URL`, opcional `PUBLISH_POLL_MS`, além de `GITHUB_TOKEN` (Contents, Pull requests e Actions de escrita; Commit statuses de leitura), `GITHUB_REPOSITORY`, `GITHUB_BASE_BRANCH` e `MCP_STATE_DIR` em volume persistente. No GitHub, o deploy depende de `CLARICIA_DEPLOY_ENABLED=true` e das variáveis e secrets da seção abaixo, mais `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` e `VERCEL_SCOPE` no environment `production`.
 
 ## Release por Git (M5.29)
 
