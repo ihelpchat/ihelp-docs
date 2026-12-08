@@ -104,6 +104,8 @@ Conteúdo público é barrado por marcador, não pela palavra em prosa: bolinhas
 
 ### Decisões por padrão: IP usado nos limites
 
+Conversa contínua: o aceite da sugestão ("sim", "pode sim", "me guie passo a passo") e o avanço de um guia aberto ("concluí", "pronto") saem direto do FAQ, sem triagem nem modelo. Uma dúvida conceitual ("o que é…", "por que…", "não entendi") é respondida sem reiniciar nem avançar o guia; se o provider falhar, o passo é preservado. Para um guia publicado, o servidor usa `origin: app` para devolver só o texto, porque o widget mantém o passo localmente. Prova offline: `node mcp/widget-conversation-continuity.test.mjs`.
+
 O guia devolve `stateToken` assinado para cada passo. Avançar, escolher ramo ou concluir exige o token do passo atual; uma versão, passo ou token inválido oferece recomeçar ou falar com uma pessoa. **Reinício do serviço invalida guias em andamento, e a pessoa recomeça**: o token inclui um identificador aleatório da instância, mesmo quando `LOG_ID_KEY` é persistente.
 
 `TRUSTED_IP_SOURCE` aceita `x-real-ip`, `xff-hops` ou `socket`. Em `RAILWAY_ENVIRONMENT_NAME=production`, o padrão é `x-real-ip`, conforme o header de cliente documentado pelo Railway. Fora desse ambiente, o padrão mantém `xff-hops`; `TRUST_PROXY_HOPS` (1 por padrão) escolhe o salto contado da direita. `socket` ignora headers de IP. Valor ausente ou inválido na fonte escolhida usa o endereço do socket. Configure `TRUSTED_IP_SOURCE=socket` quando o serviço for acessado diretamente, sem proxy confiável. **`x-real-ip` e `xff-hops` só são seguros atrás de um proxy que sobrescreva o header escolhido**; se o cliente puder fornecê-lo, poderá trocar o IP usado na cota.
