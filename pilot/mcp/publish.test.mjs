@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { advancePending, publish, revert, status, unpublish } from './publish-service.mjs';
 import { retrieveContext } from './assistant-service.mjs';
 
@@ -14,7 +15,8 @@ await cp(join(source, 'content/docs'), join(root, 'content/docs'), { recursive: 
 await cp(join(source, 'architecture'), join(root, 'architecture'), { recursive: true });
 await cp(join(source, 'public/img'), join(root, 'public/img'), { recursive: true });
 
-const sha = (n) => n.toString(16).padStart(40, '0');
+// Prefixo com letra, como num SHA real; a ordem numérica continua valendo para o compare falso.
+const sha = (n) => `a${n.toString(16).padStart(39, '0')}`;
 let commits = 1;
 const branches = new Map([['main', new Map()]]); // só diferenças sobre o disco original; null = removido
 const pulls = [];
@@ -162,6 +164,9 @@ try {
   assert.equal(done.estado, 'concluida');
   assert.equal(await retrievable(), true, 'o widget recupera o artigo publicado');
   assert.ok((await menu()).includes('importar-girassolzinho'), 'aparece no menu');
+  // O build do site exige string: SHA só com dígitos seria lido como número pelo YAML.
+  const [, frontmatter] = (await read('main', `pilot/content/docs/${path}.mdx`)).split('---\n');
+  assert.equal(typeof parseYaml(frontmatter).mcpGeneratedSha, 'string', 'mcpGeneratedSha precisa ser string');
   // PUBLISH_PROOF_DIR guarda os arquivos que entraram na base, para a prova de layout (next build).
   if (process.env.PUBLISH_PROOF_DIR) for (const [file, text] of originalGet('main')) {
     await mkdir(dirname(join(process.env.PUBLISH_PROOF_DIR, file)), { recursive: true });
