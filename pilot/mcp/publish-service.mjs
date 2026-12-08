@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { auditOperation, createPackagePullRequest, githubRequest, isSafeRequestedBy, safeArticleList, SubmitArticleError } from './content-service.mjs';
+import { auditOperation, createReviewedPullRequest, githubRequest, isSafeRequestedBy, safeArticleList, SubmitArticleError } from './content-service.mjs';
 import { assertPublicSubmit } from './public-submit-gate.mjs';
 import { reconcileHumanUpdate } from './human-edits.mjs';
 
@@ -96,7 +96,7 @@ async function openPublication(root, { tipo, actor, changes, revisao, reverteDe,
   }
   const id = randomBytes(16).toString('hex');
   const names = arquivos.map(({ path }) => path).join(', ');
-  const pull = await createPackagePullRequest(root, items, deletes, actor, async () => {}, {
+  const pull = await createReviewedPullRequest(root, items, deletes, actor, async () => {}, {
     exact: true, expected: new Map(changes.map(({ path, antes }) => [path, antes])), positions,
     title: `docs: ${tipo} ${arquivos.length === 1 ? arquivos[0].path : `${arquivos.length} páginas`}`,
     body: `Publicação direta pelo MCP. Precisa de revisão independente e entra pelo lote; o merge dispara o deploy de site e assistente.\n\nPáginas: ${names}\n\nAudit MCP: actor=${actor}; at=${now()}; operation=faq_${tipo}; publicacao=${id}${reverteDe ? `; reverte=${reverteDe}` : ''}`,

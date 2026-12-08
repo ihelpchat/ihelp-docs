@@ -400,7 +400,18 @@ export function safeArticleList(articles, deletes = []) {
   return upserts;
 }
 
-export async function createPackagePullRequest(root, items, deletes, actor, beforePull, options = {}) {
+// Única porta de escrita para fora deste módulo: a revisão de segurança roda aqui, não só em quem chama.
+export async function createReviewedPullRequest(root, items, deletes, actor, beforePull, options = {}) {
+  let security;
+  try { security = await assertPublicSubmit(root, items, deletes, { securityOnly: true }); }
+  catch (error) { throw publicSubmitError(error); }
+  // Restauração devolve o que já esteve no ar: pergunta pendente não a impede, bloqueio sim.
+  if (security.status === 'needs_information' && !items.every(({ restore }) => restore))
+    throw new SubmitArticleError('PUBLIC_GATE', 'A revisão de segurança pede informação; use docs_submit_package');
+  return createPackagePullRequest(root, items, deletes, actor, beforePull, { ...options, securityWarnings: security.securityWarnings });
+}
+
+async function createPackagePullRequest(root, items, deletes, actor, beforePull, options = {}) {
   const { imagesUsedByArticles } = await import('./screen-capture-service.mjs');
   const manifest = await loadScreenshotManifest();
   const screenshotWarnings = [];
