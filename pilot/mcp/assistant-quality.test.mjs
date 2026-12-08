@@ -284,6 +284,8 @@ for (let index = 1; index < fullRobotSteps.length; index += 1) {
 }
 assert.match(hostileReply.steps[0].text, /Salvar[\s\S]*Publicar/i);
 
+// O aceite da sugestão inicia o guia direto do FAQ, sem chamar o modelo.
+const requestsBeforeAccept = guidedRequests.length;
 const continuedReply = await answerQuestion(testRoot, 'sim, pode me guiar', {
   client: guidedClient,
   history: [
@@ -291,14 +293,17 @@ const continuedReply = await answerQuestion(testRoot, 'sim, pode me guiar', {
     { role: 'assistant', content: 'Vamos criar juntos.\nFonte usada: /docs/sobre-o-sistema/robo-de-atendimento' },
   ],
 });
-assert.match(guidedRequests.at(-1).input.at(-1).content, /FONTE 1: Robô de Atendimento/, 'continuação curta deve recuperar a fonte usada na conversa');
+assert.equal(guidedRequests.length, requestsBeforeAccept, 'aceite não chama o modelo');
+assert.deepEqual(continuedReply.sources.map(({ path }) => path), ['/docs/sobre-o-sistema/robo-de-atendimento'], 'continuação curta deve recuperar a fonte usada na conversa');
+assert.deepEqual(continuedReply.steps.map(({ text }) => text), [fullRobotSteps[0]], 'aceite começa no primeiro passo documentado');
 assert.equal(continuedReply.steps.length, 1, 'continuação guiada deve entregar uma etapa pequena por vez');
 assert.deepEqual(
   continuedReply.suggestions,
   ['Concluí este passo', 'Preciso de ajuda'],
   'continuação guiada deve oferecer confirmações simples para um iniciante',
 );
-const verboseGuideClient = { responses: { create: async () => ({
+let verboseCalls = 0;
+const verboseGuideClient = { responses: { create: async () => (verboseCalls += 1, {
   model: 'gpt-test', output_text: JSON.stringify({
     answer: 'Vamos por etapas.', sections: [],
     steps: [
@@ -308,10 +313,12 @@ const verboseGuideClient = { responses: { create: async () => ({
     code: null, sources: ['/docs/sobre-o-sistema/robo-de-atendimento'], suggestions: [], resolution: 'complete', found: true,
   }),
 }) } };
-const boundedGuideReply = await answerQuestion(testRoot, 'sim, pode me guiar', {
+// Pedido com texto livre ainda passa pelo modelo: o limite de uma ação continua valendo para ele.
+const boundedGuideReply = await answerQuestion(testRoot, 'pode me guiar nisso', {
   client: verboseGuideClient,
   history: [guidedHistory[0], { role: 'assistant', content: 'Fonte usada: /docs/sobre-o-sistema/robo-de-atendimento' }],
 });
+assert.ok(verboseCalls > 0, 'pedido com texto livre consulta o modelo');
 assert.equal(boundedGuideReply.steps.length, 1, 'guia limita a uma ação mesmo quando o modelo oferece várias');
 
 const changedTopicRequests = [];
