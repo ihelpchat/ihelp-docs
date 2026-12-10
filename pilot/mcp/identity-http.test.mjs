@@ -72,6 +72,10 @@ try {
     gravar_jornada: { module: 'contatos', tasks: ['contatos.cadastrar'] },
     enviar_tela: { page: 'contatos', step: 'abrir', alt: 'Botão Abrir contato', base64: 'aGVsbG8=' },
     aprovar_tela: { page: 'contatos', step: 'abrir', adminToken: 'admin-token-de-teste-com-mais-de-24' },
+    faq_publicar: { articles: [article] },
+    faq_despublicar: { paths: [article.path] },
+    faq_reverter: { publicacao: 'a'.repeat(32) },
+    faq_publicacao: {},
   };
   for (const [name, config] of registered) {
     assert.equal(typeof config.mutates, 'boolean', `${name} deve declarar mutates explicitamente`);

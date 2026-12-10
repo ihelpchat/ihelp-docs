@@ -183,7 +183,7 @@ export async function getInventory(root) {
   };
 }
 
-async function githubRequest(path, init = {}, allowNotFound = false) {
+export async function githubRequest(path, init = {}, allowNotFound = false) {
   const token = githubWriteToken();
   if (!token) throw new SubmitArticleError('GITHUB_NOT_CONFIGURED', 'GITHUB_TOKEN não configurado');
   const response = await fetch(`https://api.github.com${path}`, {
@@ -201,7 +201,8 @@ async function githubRequest(path, init = {}, allowNotFound = false) {
     const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599 ? response.status : 'desconhecido';
     throw new SubmitArticleError('GITHUB_HTTP_ERROR', `GitHub API ${status} rejeitou operação`);
   }
-  return response.json();
+  // workflow_dispatch responde 204, sem corpo.
+  return response.status === 204 ? null : response.json();
 }
 
 async function createPullRequest(article, rendered, actor, beforePull, securityWarnings = []) {
@@ -358,7 +359,7 @@ async function submitValidatedArticle(root, article, mode, actor, beforePull, pr
   return createDraft(root, article, rendered);
 }
 
-function safeArticleList(articles, deletes = []) {
+export function safeArticleList(articles, deletes = []) {
   if (!Array.isArray(articles) || !Array.isArray(deletes) || articles.length + deletes.length < 1 || articles.length + deletes.length > 8) throw new SubmitArticleError('INVALID_PACKAGE', 'O pacote precisa ter entre 1 e 8 operações');
   const paths = new Set();
   const upserts = articles.map((article) => {
@@ -397,6 +398,17 @@ function safeArticleList(articles, deletes = []) {
     paths.add(path);
   }
   return upserts;
+}
+
+// Única porta de escrita para fora deste módulo: a revisão de segurança roda aqui, não só em quem chama.
+export async function createReviewedPullRequest(root, items, deletes, actor, beforePull, options = {}) {
+  let security;
+  try { security = await assertPublicSubmit(root, items, deletes, { securityOnly: true }); }
+  catch (error) { throw publicSubmitError(error); }
+  // Restauração devolve o que já esteve no ar: pergunta pendente não a impede, bloqueio sim.
+  if (security.status === 'needs_information' && !items.every(({ restore }) => restore))
+    throw new SubmitArticleError('PUBLIC_GATE', 'A revisão de segurança pede informação; use docs_submit_package');
+  return createPackagePullRequest(root, items, deletes, actor, beforePull, { ...options, securityWarnings: security.securityWarnings });
 }
 
 async function createPackagePullRequest(root, items, deletes, actor, beforePull, options = {}) {
@@ -440,12 +452,17 @@ async function createPackagePullRequest(root, items, deletes, actor, beforePull,
   for (const path of [...items.map(({ article }) => article.path), ...deletes]) {
     const previous = await githubRequest(fileAt(contentFile(path), ref.object.sha), {}, true);
     if (deletes.includes(path) && !previous) throw new SubmitArticleError('ARTICLE_NOT_FOUND', `Artigo não encontrado: ${path}`);
+    // Publicação direta: a base precisa ser exatamente a que foi validada.
+    if (options.expected && (previous ? Buffer.from(previous.content.replaceAll('\n', ''), 'base64').toString('utf8') : null) !== options.expected.get(path))
+      throw new SubmitArticleError('BASE_CHANGED', `A base mudou desde a validação: ${path}`);
     previousByPath.set(path, previous);
   }
   const protectedItems = [];
   const humanNotices = [];
   for (const item of items) {
     const previous = previousByPath.get(item.article.path);
+    // exact: o conteúdo já foi reconciliado e aprovado por quem chamou (publicação e reversão).
+    if (options.exact && (previous || item.restore)) { protectedItems.push(item); continue; }
     if (!previous) {
       protectedItems.push({ ...item, rendered: item.rendered.replace(/^mcpGeneratedSha:.*\n/m, '')
         .replace(/^---\n/, `---\nmcpGeneratedSha: ${ref.object.sha}\n`) });
@@ -524,7 +541,7 @@ async function createPackagePullRequest(root, items, deletes, actor, beforePull,
     for (const { slug, operation } of changes) {
       const index = pages.indexOf(slug);
       if (operation === 'delete' && index >= 0) pages.splice(index, 1);
-      if (operation === 'upsert' && index < 0) pages.push(slug);
+      if (operation === 'upsert' && index < 0) pages.splice(options.positions?.get(`${directory}/${slug}`) ?? pages.length, 0, slug);
     }
     if (JSON.stringify(pages) !== JSON.stringify(meta.pages)) {
       meta.pages = pages;
